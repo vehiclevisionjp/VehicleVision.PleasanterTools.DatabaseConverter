@@ -28,8 +28,6 @@ Npgsql 11.0.0 — PostgreSQL License
 https://www.nuget.org/packages/Npgsql/11.0.0
 MySqlConnector 3.0.0 — MIT
 https://www.nuget.org/packages/MySqlConnector/3.0.0
-System.Security.Cryptography.Pkcs 11.0.0 — MIT（SqlClient が引く 9.0.18 の既知の脆弱性を避けるため固定）
-https://www.nuget.org/packages/System.Security.Cryptography.Pkcs/11.0.0
 参照日: 2026-11-25。上記の推移的依存（Azure 認証・Microsoft.IdentityModel・Microsoft.Extensions など。いずれも MIT）と実際の版は packages.lock.json に記録する。
 
 寛容ライセンスの例外（利用者の決定 2026-10-20）:
