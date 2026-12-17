@@ -46,6 +46,9 @@ Copyright (C) PMC Co., Ltd. IT Solution Div.
 <!-- license:begin dotnetclient-terms=off -->
 <!-- license:end dotnetclient-terms -->
 
+<!-- license:begin sessionlink-terms=off -->
+<!-- license:end sessionlink-terms -->
+
 <!-- license:begin sni-terms=on -->
 ## 頒布先に守っていただく条件
 
