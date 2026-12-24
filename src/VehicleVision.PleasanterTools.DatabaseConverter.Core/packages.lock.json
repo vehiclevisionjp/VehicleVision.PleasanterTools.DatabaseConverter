@@ -45,6 +45,15 @@
           "Microsoft.Extensions.Logging.Abstractions": "11.0.0"
         }
       },
+      "VehicleVision.PleasanterTools.Core.Cli": {
+        "type": "Direct",
+        "requested": "[0.9.0, )",
+        "resolved": "0.9.0",
+        "contentHash": "1imHq+/HHdEus1Z4+W2/Udg0miFwhjagPUvnQ6LzAh+4MKumNgegqFf2fxMctj9S3ddkP5RD70eJ43RB3XFagw==",
+        "dependencies": {
+          "VehicleVision.PleasanterTools.Core.Contracts": "0.9.0"
+        }
+      },
       "Microsoft.Data.SqlClient.Extensions.Abstractions": {
         "type": "Transitive",
         "resolved": "8.0.0",
@@ -150,6 +159,11 @@
         "type": "Transitive",
         "resolved": "10.0.15",
         "contentHash": "3hkp+OP+GMUhMx77aPz1t40ClF3Prmh/NklskUy1KkZHfqriOdXBFRu8j9mDhp42GhB3yKnSfXaYunoUy/kADw=="
+      },
+      "VehicleVision.PleasanterTools.Core.Contracts": {
+        "type": "Transitive",
+        "resolved": "0.9.0",
+        "contentHash": "3Uf7WI7OfXh0QWQCsB7ajOrGRY6pdcF0EbkdnwakRKDx4T1K8NWGvi88KVuJ9kb3y1VhrkA1YrohCA9t6Lvtfw=="
       }
     }
   }

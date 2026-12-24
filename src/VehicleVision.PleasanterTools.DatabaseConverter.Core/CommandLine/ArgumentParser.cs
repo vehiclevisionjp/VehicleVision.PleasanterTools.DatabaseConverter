@@ -355,7 +355,10 @@ public static class ArgumentParser
 
         Usage:
           database-converter convert --from <dbms> --to <dbms> [options]
+          database-converter completion <powershell|bash|zsh>
           database-converter --help | --version
+
+        Options can also be written as -name or /name, with name=value or name:value.
 
         The source database is only read. The target must be an EMPTY database whose tables were
         created by the Pleasanter CodeDefiner. Run with --dry-run first, and back up both databases.

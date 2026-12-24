@@ -56,3 +56,8 @@ https://github.com/coverlet-coverage/coverlet/blob/master/LICENSE
 開発用（実行環境へ配布しない）:
 - markdownlint — MIT: https://github.com/DavidAnson/markdownlint/blob/main/LICENSE
 - KaTeX（markdownlint の推移的依存）— MIT: https://github.com/KaTeX/KaTeX/blob/main/LICENSE
+
+当社の共通部品（配布物に含む。寛容ライセンスの例外。LICENSING.md の「例外: 当社の共通部品 Core」の節を参照）:
+VehicleVision.PleasanterTools.Core.Cli 0.9.0 / AGPL-3.0-or-later OR 商用（LicenseRef-PMC-Commercial）（自社。CLI の引数の書式とシェル補完）
+VehicleVision.PleasanterTools.Core.Contracts 0.9.0 / AGPL-3.0-or-later OR 商用（LicenseRef-PMC-Commercial）（自社。Core.Cli の推移的依存）
+https://github.com/vehiclevisionjp/VehicleVision.PleasanterTools.Core

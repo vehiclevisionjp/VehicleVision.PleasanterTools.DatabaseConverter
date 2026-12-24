@@ -92,6 +92,23 @@ VehicleVision.PleasanterTools.DatabaseConverter convert --from sqlserver --to po
 - 失敗（変換できない値など）のある表は完了を記録しないので、直してから `--resume` で、その表だけをやり直せます
 - Ctrl+C は、実行中のバッチを終えて止まります（途中の表は `--resume` で入れ直せます）
 
+### 引数の書式とシェル補完
+
+オプションは `--名前` のほか `-名前`・`/名前` でも指定でき、値は `名前 値`・`名前=値`・`名前:値` のいずれでも渡せます。
+大文字小文字は区別しません（値は区別する場合があります）。`-?`・`/?` でもヘルプを表示します。
+これまでの書式は、そのまま使えます。
+
+シェル補完のスクリプトは `completion` で出力します。
+
+```sh
+# bash（zsh は zsh、PowerShell は powershell を指定）
+source <(database-converter completion bash)
+```
+
+```powershell
+database-converter completion powershell | Out-String | Invoke-Expression
+```
+
 ## 何を確かめるか
 
 - **件数と内容**: 変換のあと、変換先から読み戻した内容を、書いた値と突き合わせます（件数・主キーの集合・列ごとと行ごとのチェックサム）。確かめられなければ失敗として数えます
