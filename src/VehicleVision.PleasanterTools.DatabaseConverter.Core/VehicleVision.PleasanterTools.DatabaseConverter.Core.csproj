@@ -10,6 +10,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 当社の共通部品 Core の CLI の部品（引数の共通の書式とシェル補完。LICENSING.md の core） -->
+    <PackageReference Include="VehicleVision.PleasanterTools.Core.Cli" Version="0.9.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- DB ドライバ。いずれも寛容ライセンス（NOTICE を参照） -->
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageReference Include="MySqlConnector" Version="3.0.0" />

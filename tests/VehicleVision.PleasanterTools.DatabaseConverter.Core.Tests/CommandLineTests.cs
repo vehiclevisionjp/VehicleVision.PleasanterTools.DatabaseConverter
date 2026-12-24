@@ -5,6 +5,64 @@ using VehicleVision.PleasanterTools.DatabaseConverter.Core.Schema;
 
 namespace VehicleVision.PleasanterTools.DatabaseConverter.Core.Tests;
 
+public sealed class CommonSyntaxTests
+{
+    private static async Task<(int Code, string Out, string Error)> Run(params string[] args)
+    {
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        var app = new ConverterApplication(
+            null!, TextReader.Null, stdout, stderr, _ => null, "1.2.3");
+        var code = await app.RunAsync(args, CancellationToken.None);
+        return (code, stdout.ToString(), stderr.ToString());
+    }
+
+    [Theory]
+    [InlineData("-from", "mysql", "/to", "sqlserver")]
+    [InlineData("--from:mysql", "-TO=sqlserver")]
+    [InlineData("/From=mysql", "--to:sqlserver")]
+    public async Task 共通の書式は解析を通って接続文字列の読み取りまで進む(params string[] options)
+    {
+        var (code, _, error) = await Run(["convert", .. options]);
+
+        Assert.Equal(2, code);
+        Assert.Contains("DBCONV_SOURCE_CONNECTION", error);
+    }
+
+    [Theory]
+    [InlineData("convert", "-?")]
+    [InlineData("/?")]
+    public async Task 共通のヘルプの書式でヘルプを出す(params string[] args)
+    {
+        var (code, output, _) = await Run(args);
+
+        Assert.Equal(0, code);
+        Assert.Contains("Usage:", output);
+    }
+
+    [Fact]
+    public async Task 解釈できない引数は今の誤りのまま()
+    {
+        var (code, _, error) = await Run("convert", "-bogus");
+
+        Assert.Equal(2, code);
+        Assert.Contains("unknown option '-bogus'", error);
+    }
+
+    [Theory]
+    [InlineData("powershell")]
+    [InlineData("bash")]
+    [InlineData("zsh")]
+    public async Task 補完のスクリプトを出す(string shell)
+    {
+        var (code, output, _) = await Run("completion", shell);
+
+        Assert.Equal(0, code);
+        Assert.Contains("database-converter", output);
+        Assert.Contains("dry-run", output);
+    }
+}
+
 public sealed class ArgumentParserTests
 {
     private static ParseOutcome Parse(params string[] args) => ArgumentParser.Parse(args);

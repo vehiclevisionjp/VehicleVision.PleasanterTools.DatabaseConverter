@@ -45,7 +45,21 @@ public sealed class ConverterApplication
     /// <summary>実行して終了コードを返す。</summary>
     public async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
-        var parsed = ArgumentParser.Parse(args);
+        // 共通の書式（-名前・/名前・名前:値など）と補完。今の解析が受け付ける引数は、そのまま渡る
+        var tool = CommonSyntax.Tool(_version);
+        var raw = args.ToArray();
+        if (CliCompat.IsCompletion(raw))
+        {
+            return await CliCompat.RunCompletionAsync(tool, raw, _stdout, _stderr).ConfigureAwait(false);
+        }
+
+        var parsed = ArgumentParser.Parse(CliCompat.Normalize(
+            tool,
+            raw,
+            a => ArgumentParser.Parse(a).Kind != ParseOutcomeKind.Error,
+            option => "--" + option.Name,
+            ["--help"],
+            ["--version"]));
         switch (parsed.Kind)
         {
             case ParseOutcomeKind.Help:
