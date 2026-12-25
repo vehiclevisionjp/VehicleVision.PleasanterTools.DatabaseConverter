@@ -1,3 +1,4 @@
+using System.Text.Json;
 using VehicleVision.PleasanterTools.DatabaseConverter.Core.CommandLine;
 using VehicleVision.PleasanterTools.DatabaseConverter.Core.Databases;
 using VehicleVision.PleasanterTools.DatabaseConverter.Core.Engine;
@@ -26,7 +27,7 @@ public sealed class CommonSyntaxTests
         var (code, _, error) = await Run(["convert", .. options]);
 
         Assert.Equal(2, code);
-        Assert.Contains("DBCONV_SOURCE_CONNECTION", error);
+        Assert.Contains("DATABASE_CONVERTER_SOURCE_CONNECTION", error);
     }
 
     [Theory]
@@ -41,12 +42,14 @@ public sealed class CommonSyntaxTests
     }
 
     [Fact]
-    public async Task 解釈できない引数は今の誤りのまま()
+    public async Task 解釈できない引数は使い方の誤り()
     {
         var (code, _, error) = await Run("convert", "-bogus");
 
         Assert.Equal(2, code);
-        Assert.Contains("unknown option '-bogus'", error);
+        Assert.Contains("[ERROR]", error);
+        Assert.Contains("-bogus", error);
+        Assert.Contains("--help", error);
     }
 
     [Theory]
@@ -80,8 +83,8 @@ public sealed class ArgumentParserTests
         var command = Ok("convert", "--from", "sqlserver", "--to", "postgresql");
         Assert.Equal(Dbms.SqlServer, command.From);
         Assert.Equal(Dbms.PostgreSql, command.To);
-        Assert.Equal(new ConnectionSpec(ConnectionSourceKind.Environment, "DBCONV_SOURCE_CONNECTION"), command.SourceConnection);
-        Assert.Equal(new ConnectionSpec(ConnectionSourceKind.Environment, "DBCONV_TARGET_CONNECTION"), command.TargetConnection);
+        Assert.Equal(new ConnectionSpec(ConnectionSourceKind.Environment, "DATABASE_CONVERTER_SOURCE_CONNECTION"), command.SourceConnection);
+        Assert.Equal(new ConnectionSpec(ConnectionSourceKind.Environment, "DATABASE_CONVERTER_TARGET_CONNECTION"), command.TargetConnection);
         Assert.False(command.DryRun);
         Assert.False(command.Resume);
         Assert.Equal(1000, command.BatchSize);
@@ -171,12 +174,18 @@ public sealed class ArgumentParserTests
     }
 
     [Fact]
-    public void ヘルプの文面は英語で_終了コードと環境変数を説明する()
+    public async Task ヘルプの文面は英語で_環境変数を説明する()
     {
-        var help = ArgumentParser.HelpText;
-        Assert.Contains("DBCONV_SOURCE_CONNECTION", help);
+        using var output = new StringWriter();
+        var app = new ConverterApplication(null!, TextReader.Null, output, TextWriter.Null, _ => null, "1.2.3");
+
+        Assert.Equal(0, await app.RunAsync(["convert", "--help"], CancellationToken.None));
+
+        var help = output.ToString();
+        Assert.Contains("DATABASE_CONVERTER_SOURCE_CONNECTION", help);
+        Assert.Contains("DATABASE_CONVERTER_TARGET_CONNECTION", help);
         Assert.Contains("--dry-run", help);
-        Assert.Contains("Exit codes", help);
+        Assert.Contains("--json", help);
         Assert.All(help, c => Assert.True(c < 128, $"non-ASCII character in help: {c}"));
     }
 }
@@ -255,16 +264,103 @@ public sealed class ConverterApplicationTests : IDisposable
 
     private static readonly Dictionary<string, string?> DefaultEnvironment = new()
     {
-        ["DBCONV_SOURCE_CONNECTION"] = "Server=src;User Id=sa;Password=SourceSecret!;",
-        ["DBCONV_TARGET_CONNECTION"] = "Host=dst;Username=u;Password=TargetSecret!",
+        ["DATABASE_CONVERTER_SOURCE_CONNECTION"] = "Server=src;User Id=sa;Password=SourceSecret!;",
+        ["DATABASE_CONVERTER_TARGET_CONNECTION"] = "Host=dst;Username=u;Password=TargetSecret!",
     };
+
+    private static readonly string[] Convert = ["convert", "--from", "sqlserver", "--to", "postgresql"];
+
+    [Fact]
+    public void 旧名の環境変数は読まない()
+    {
+        var result = Run(Convert, new Dictionary<string, string?>
+        {
+            ["DBCONV_SOURCE_CONNECTION"] = "Server=old-src;Password=OldSecret1",
+            ["DBCONV_TARGET_CONNECTION"] = "Host=old-dst;Password=OldSecret2",
+        });
+
+        Assert.Equal(2, result.Code);
+        Assert.Contains("DATABASE_CONVERTER_SOURCE_CONNECTION", result.Err);
+        Assert.Empty(result.Opener.ConnectionStrings);
+    }
+
+    [Fact]
+    public void JSONは標準出力に枠と表ごとの件数だけを出す()
+    {
+        var result = Run([.. Convert, "--json"], DefaultEnvironment);
+
+        Assert.Equal(0, result.Code);
+        using var document = JsonDocument.Parse(result.Out);
+        var root = document.RootElement;
+        Assert.Equal("convert", root.GetProperty("command").GetString());
+        Assert.True(root.GetProperty("ok").GetBoolean());
+        Assert.Equal(0, root.GetProperty("exitCode").GetInt32());
+        Assert.Equal(0, root.GetProperty("errors").GetArrayLength());
+        Assert.Equal("sqlserver", root.GetProperty("from").GetString());
+        Assert.False(root.GetProperty("dryRun").GetBoolean());
+        Assert.Equal(1, root.GetProperty("tableCounts").GetProperty("copied").GetInt32());
+        Assert.Equal(2, root.GetProperty("copiedRows").GetInt64());
+        Assert.Equal("Items", root.GetProperty("tables")[0].GetProperty("name").GetString());
+        Assert.Contains("Converting", result.Err);
+    }
+
+    [Fact]
+    public void JSONは失敗した行と開始の失敗もerrorsに入れる()
+    {
+        var (source, target) = Databases();
+        target.RejectRow = (_, row) => (long)row[0]! == 2 ? "rejected" : null;
+        var partial = Run([.. Convert, "--json"], DefaultEnvironment, opener: new FakeOpener(source, target));
+        var failed = Run(
+            [.. Convert, "--json"],
+            DefaultEnvironment,
+            opener: new FakeOpener(source, target) { FailOnOpenSource = new InvalidOperationException("boom SourceSecret!") });
+
+        foreach (var (result, code) in new[] { (partial, "RowError"), (failed, "SourceOpenFailed") })
+        {
+            Assert.Equal(1, result.Code);
+            using var document = JsonDocument.Parse(result.Out);
+            var root = document.RootElement;
+            Assert.False(root.GetProperty("ok").GetBoolean());
+            Assert.Contains(root.GetProperty("errors").EnumerateArray(), e => e.GetProperty("code").GetString() == code);
+            Assert.DoesNotContain("SourceSecret", result.Out + result.Err);
+        }
+    }
+
+    [Fact]
+    public async Task 中断は終了コード130()
+    {
+        var (source, target) = Databases();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var app = new ConverterApplication(
+            new FakeOpener(source, target), TextReader.Null, output, error, name => DefaultEnvironment.GetValueOrDefault(name), "1.2.3");
+
+        var code = await app.RunAsync([.. Convert, "--json"], cts.Token);
+
+        Assert.Equal(130, code);
+        using var document = JsonDocument.Parse(output.ToString());
+        Assert.Equal(130, document.RootElement.GetProperty("exitCode").GetInt32());
+    }
+
+    [Fact]
+    public void 警告は標準エラーへ出す()
+    {
+        var (source, target) = Databases();
+        source.Add(T.Table("SourceOnly", [T.Col("Id", T.BigInt)]));
+        var result = Run(Convert, DefaultEnvironment, opener: new FakeOpener(source, target));
+
+        Assert.Contains("[WARN]", result.Err);
+        Assert.DoesNotContain("WARN", result.Out);
+    }
 
     [Fact]
     public void 全件成功なら終了コードは0()
     {
         var result = Run(["convert", "--from", "sqlserver", "--to", "postgresql"], DefaultEnvironment);
         Assert.Equal(0, result.Code);
-        Assert.Contains("Result: OK", result.Out);
+        Assert.Contains("[OK] Result: OK", result.Out);
         Assert.Equal(2, result.Opener.Target.Rows("Items").Count);
     }
 
@@ -304,7 +400,7 @@ public sealed class ConverterApplicationTests : IDisposable
     {
         var result = Run(["convert", "--from", "sqlserver", "--to", "postgresql"], new Dictionary<string, string?>());
         Assert.Equal(2, result.Code);
-        Assert.Contains("DBCONV_SOURCE_CONNECTION", result.Err);
+        Assert.Contains("DATABASE_CONVERTER_SOURCE_CONNECTION", result.Err);
     }
 
     [Fact]

@@ -52,9 +52,13 @@ internal sealed class ListLog : IConversionLog
 
     public void Info(string message) => Lines.Add(message);
 
-    public void Warn(string message) => Lines.Add("WARNING: " + message);
+    public void Result(string message) => Lines.Add(message);
 
-    public void Error(string message) => Lines.Add("ERROR: " + message);
+    public void Ok(string message) => Lines.Add("[OK] " + message);
+
+    public void Warn(string message) => Lines.Add("[WARN] " + message);
+
+    public void Error(string message) => Lines.Add("[ERROR] " + message);
 
     public string Text => string.Join(Environment.NewLine, Lines);
 }

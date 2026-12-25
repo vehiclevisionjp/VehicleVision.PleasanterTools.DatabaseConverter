@@ -1,5 +1,6 @@
-using System.Globalization;
+using VehicleVision.PleasanterTools.Core.Cli;
 using VehicleVision.PleasanterTools.DatabaseConverter.Core.Engine;
+using CliParseOutcome = VehicleVision.PleasanterTools.Core.Cli.ParseOutcome;
 
 namespace VehicleVision.PleasanterTools.DatabaseConverter.Core.CommandLine;
 
@@ -19,9 +20,9 @@ public sealed record ConnectionSpec(ConnectionSourceKind Kind, string? Value);
 /// <summary><c>convert</c> コマンドの指定。</summary>
 public sealed class ConvertCommand
 {
-    public const string DefaultSourceEnvironmentVariable = "DBCONV_SOURCE_CONNECTION";
+    public const string DefaultSourceEnvironmentVariable = "DATABASE_CONVERTER_SOURCE_CONNECTION";
 
-    public const string DefaultTargetEnvironmentVariable = "DBCONV_TARGET_CONNECTION";
+    public const string DefaultTargetEnvironmentVariable = "DATABASE_CONVERTER_TARGET_CONNECTION";
 
     public required Dbms From { get; init; }
 
@@ -85,310 +86,118 @@ public sealed class ParseOutcome
     public static ParseOutcome Fail(string error) => new(ParseOutcomeKind.Error, null, error);
 }
 
-/// <summary>引数の解析（ライブラリを使わない素直な実装）。</summary>
+/// <summary>引数の解析。書式の解釈は Core.Cli、このツール固有の検査はここで行う。</summary>
 public static class ArgumentParser
 {
-    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal)
-    {
-        "--dry-run",
-        "--resume",
-        "--disable-constraints",
-        "--cleanup-progress",
-        "--source-connection-stdin",
-        "--target-connection-stdin",
-        "--help",
-        "-h",
-    };
+    /// <summary>先頭の <c>version</c>（互換の語）を <c>--version</c> にする。</summary>
+    internal static string[] Normalize(IReadOnlyList<string> args) =>
+        args.Count > 0 && args[0].Equals("version", StringComparison.OrdinalIgnoreCase)
+            ? ["--version", .. args.Skip(1)]
+            : [.. args];
 
-    private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
-    {
-        "--from",
-        "--to",
-        "--source-connection-env",
-        "--source-connection-file",
-        "--target-connection-env",
-        "--target-connection-file",
-        "--batch-size",
-        "--max-batch-bytes",
-        "--command-timeout",
-        "--tables",
-        "--exclude-tables",
-    };
-
-    /// <summary>引数を解析する。</summary>
+    /// <summary><c>convert</c> の引数を解析する（実行はしない）。</summary>
     public static ParseOutcome Parse(IReadOnlyList<string> args)
     {
-        if (args.Count == 0)
+        var parsed = CommandLineParser.Parse(CommonSyntax.Tool("0.0.0"), Normalize(args), _ => null);
+        switch (parsed.Outcome)
         {
-            return ParseOutcome.Fail("no command given");
-        }
-
-        var first = args[0];
-        if (first is "--help" or "-h" or "help")
-        {
-            return ParseOutcome.Help();
-        }
-
-        if (first is "--version" or "version")
-        {
-            return ParseOutcome.Version();
-        }
-
-        if (first != "convert")
-        {
-            return ParseOutcome.Fail($"unknown command '{first}' (the only command is 'convert')");
-        }
-
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        var flags = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 1; i < args.Count; i++)
-        {
-            var arg = args[i];
-            string? inlineValue = null;
-            var name = arg;
-            var equals = arg.IndexOf('=', StringComparison.Ordinal);
-            if (arg.StartsWith("--", StringComparison.Ordinal) && equals > 0)
-            {
-                name = arg[..equals];
-                inlineValue = arg[(equals + 1)..];
-            }
-
-            if (Flags.Contains(name))
-            {
-                if (inlineValue is not null)
+            case CliParseOutcome.Help:
+                return ParseOutcome.Help();
+            case CliParseOutcome.Version:
+                return ParseOutcome.Version();
+            case CliParseOutcome.Run when parsed.CommandName == CommonSyntax.ConvertName:
+                try
                 {
-                    return ParseOutcome.Fail($"option '{name}' does not take a value");
+                    return ParseOutcome.Run(FromOptions(parsed.Options));
+                }
+                catch (UsageException ex)
+                {
+                    return ParseOutcome.Fail(ex.Message);
                 }
 
-                if (name is "--help" or "-h")
-                {
-                    return ParseOutcome.Help();
-                }
-
-                if (!flags.Add(name))
-                {
-                    return ParseOutcome.Fail($"option '{name}' was given more than once");
-                }
-            }
-            else if (ValueOptions.Contains(name))
-            {
-                string value;
-                if (inlineValue is not null)
-                {
-                    value = inlineValue;
-                }
-                else
-                {
-                    if (i + 1 >= args.Count)
-                    {
-                        return ParseOutcome.Fail($"option '{name}' requires a value");
-                    }
-
-                    value = args[++i];
-                }
-
-                if (!values.TryAdd(name, value))
-                {
-                    return ParseOutcome.Fail($"option '{name}' was given more than once");
-                }
-            }
-            else
-            {
-                return ParseOutcome.Fail($"unknown option '{arg}'");
-            }
+            default:
+                return ParseOutcome.Fail(parsed.Text ?? "Not a convert command.");
         }
+    }
 
-        if (!values.TryGetValue("--from", out var fromText))
-        {
-            return ParseOutcome.Fail("option '--from' is required");
-        }
-
-        if (!values.TryGetValue("--to", out var toText))
-        {
-            return ParseOutcome.Fail("option '--to' is required");
-        }
-
-        if (!DbmsNames.TryParse(fromText, out var from))
-        {
-            return ParseOutcome.Fail($"unknown DBMS '{fromText}' for '--from' (use sqlserver, postgresql or mysql)");
-        }
-
-        if (!DbmsNames.TryParse(toText, out var to))
-        {
-            return ParseOutcome.Fail($"unknown DBMS '{toText}' for '--to' (use sqlserver, postgresql or mysql)");
-        }
-
+    /// <summary>解析済みのオプションから、<c>convert</c> の指定を作る。</summary>
+    /// <exception cref="UsageException">指定に誤りがある。</exception>
+    internal static ConvertCommand FromOptions(ParsedOptions options)
+    {
+        var from = ReadDbms(options, "from");
+        var to = ReadDbms(options, "to");
         if (from == to)
         {
-            return ParseOutcome.Fail($"the source and target DBMS must differ (both are {from.ToDisplayName()}); this tool converts between different DBMSs");
+            throw new UsageException($"The source and target DBMS must differ (both are {from.ToDisplayName()}); this tool converts between different DBMSs.");
         }
 
-        var source = ResolveSpec("source", values, flags, ConvertCommand.DefaultSourceEnvironmentVariable, out var sourceError);
-        if (source is null)
-        {
-            return ParseOutcome.Fail(sourceError!);
-        }
-
-        var target = ResolveSpec("target", values, flags, ConvertCommand.DefaultTargetEnvironmentVariable, out var targetError);
-        if (target is null)
-        {
-            return ParseOutcome.Fail(targetError!);
-        }
-
+        var source = ReadConnection(options, "source", ConvertCommand.DefaultSourceEnvironmentVariable);
+        var target = ReadConnection(options, "target", ConvertCommand.DefaultTargetEnvironmentVariable);
         if (source.Kind == ConnectionSourceKind.Stdin && target.Kind == ConnectionSourceKind.Stdin)
         {
-            return ParseOutcome.Fail("only one of the source and target connection strings can be read from standard input");
+            throw new UsageException("Only one of the source and target connection strings can be read from standard input.");
         }
 
-        var batchSize = RunOptions.DefaultBatchSize;
-        if (values.TryGetValue("--batch-size", out var batchText)
-            && (!int.TryParse(batchText, NumberStyles.None, CultureInfo.InvariantCulture, out batchSize) || batchSize is < 1 or > 100_000))
-        {
-            return ParseOutcome.Fail("option '--batch-size' must be an integer from 1 to 100000");
-        }
-
-        var maxBytes = RunOptions.DefaultMaxBatchBytes;
-        if (values.TryGetValue("--max-batch-bytes", out var bytesText)
-            && (!long.TryParse(bytesText, NumberStyles.None, CultureInfo.InvariantCulture, out maxBytes) || maxBytes is < 1024 or > 1_073_741_824))
-        {
-            return ParseOutcome.Fail("option '--max-batch-bytes' must be an integer from 1024 to 1073741824");
-        }
-
-        var timeout = 600;
-        if (values.TryGetValue("--command-timeout", out var timeoutText)
-            && (!int.TryParse(timeoutText, NumberStyles.None, CultureInfo.InvariantCulture, out timeout) || timeout > 86_400))
-        {
-            return ParseOutcome.Fail("option '--command-timeout' must be an integer from 0 (no limit) to 86400 seconds");
-        }
-
-        if (!TryParseList(values, "--tables", out var tables, out var listError)
-            || !TryParseList(values, "--exclude-tables", out var excluded, out listError))
-        {
-            return ParseOutcome.Fail(listError!);
-        }
-
-        return ParseOutcome.Run(new ConvertCommand
+        return new ConvertCommand
         {
             From = from,
             To = to,
             SourceConnection = source,
             TargetConnection = target,
-            DryRun = flags.Contains("--dry-run"),
-            Resume = flags.Contains("--resume"),
-            DisableConstraints = flags.Contains("--disable-constraints"),
-            CleanupProgress = flags.Contains("--cleanup-progress"),
-            BatchSize = batchSize,
-            MaxBatchBytes = maxBytes,
-            CommandTimeoutSeconds = timeout,
-            Tables = tables,
-            ExcludeTables = excluded,
-        });
+            DryRun = options.Flag("dry-run"),
+            Resume = options.Flag("resume"),
+            DisableConstraints = options.Flag("disable-constraints"),
+            CleanupProgress = options.Flag("cleanup-progress"),
+            BatchSize = options.Int32("batch-size", 1, 100_000, RunOptions.DefaultBatchSize),
+            MaxBatchBytes = options.Int32("max-batch-bytes", 1024, 1_073_741_824, (int)RunOptions.DefaultMaxBatchBytes),
+            CommandTimeoutSeconds = options.Int32("command-timeout", 0, 86_400, 600),
+            Tables = ReadTables(options, "tables"),
+            ExcludeTables = ReadTables(options, "exclude-tables"),
+        };
     }
 
-    private static ConnectionSpec? ResolveSpec(
-        string side,
-        Dictionary<string, string> values,
-        HashSet<string> flags,
-        string defaultEnvironmentVariable,
-        out string? error)
+    private static Dbms ReadDbms(ParsedOptions options, string name) =>
+        DbmsNames.TryParse(options.Value(name) ?? string.Empty, out var dbms)
+            ? dbms
+            : throw new UsageException($"Unknown DBMS for --{name} (use sqlserver, postgresql or mysql).");
+
+    private static ConnectionSpec ReadConnection(ParsedOptions options, string side, string defaultEnvironmentVariable)
     {
-        error = null;
-        var hasEnv = values.TryGetValue($"--{side}-connection-env", out var env);
-        var hasFile = values.TryGetValue($"--{side}-connection-file", out var file);
-        var hasStdin = flags.Contains($"--{side}-connection-stdin");
-        if ((hasEnv ? 1 : 0) + (hasFile ? 1 : 0) + (hasStdin ? 1 : 0) > 1)
+        var envName = $"{side}-connection-env";
+        var fileName = $"{side}-connection-file";
+        var stdinName = $"{side}-connection-stdin";
+        options.EnsureAtMostOne(envName, fileName, stdinName);
+        if (options.Has(envName))
         {
-            error = $"specify only one of --{side}-connection-env, --{side}-connection-file and --{side}-connection-stdin";
-            return null;
+            var env = options.Value(envName);
+            return string.IsNullOrWhiteSpace(env)
+                ? throw new UsageException($"Option --{envName} requires an environment variable name.")
+                : new ConnectionSpec(ConnectionSourceKind.Environment, env);
         }
 
-        if (hasEnv)
+        if (options.Has(fileName))
         {
-            if (string.IsNullOrWhiteSpace(env))
-            {
-                error = $"option '--{side}-connection-env' requires an environment variable name";
-                return null;
-            }
-
-            return new ConnectionSpec(ConnectionSourceKind.Environment, env);
+            var file = options.Value(fileName);
+            return string.IsNullOrWhiteSpace(file)
+                ? throw new UsageException($"Option --{fileName} requires a file path.")
+                : new ConnectionSpec(ConnectionSourceKind.File, file);
         }
 
-        if (hasFile)
-        {
-            if (string.IsNullOrWhiteSpace(file))
-            {
-                error = $"option '--{side}-connection-file' requires a file path";
-                return null;
-            }
-
-            return new ConnectionSpec(ConnectionSourceKind.File, file);
-        }
-
-        return hasStdin
+        return options.Flag(stdinName)
             ? new ConnectionSpec(ConnectionSourceKind.Stdin, null)
             : new ConnectionSpec(ConnectionSourceKind.Environment, defaultEnvironmentVariable);
     }
 
-    private static bool TryParseList(Dictionary<string, string> values, string name, out IReadOnlyList<string> list, out string? error)
+    private static IReadOnlyList<string> ReadTables(ParsedOptions options, string name)
     {
-        error = null;
-        list = [];
-        if (!values.TryGetValue(name, out var text))
+        if (!options.Has(name))
         {
-            return true;
+            return [];
         }
 
-        var items = text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (items.Length == 0)
-        {
-            error = $"option '{name}' requires a comma-separated list of table names";
-            return false;
-        }
-
-        list = items.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return true;
+        var items = options.List(name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return items.Count > 0
+            ? items
+            : throw new UsageException($"Option --{name} requires a comma-separated list of table names.");
     }
-
-    /// <summary>使い方（英語）。</summary>
-    public static string HelpText => """
-        database-converter - converts a Pleasanter database between SQL Server, PostgreSQL and MySQL.
-
-        Usage:
-          database-converter convert --from <dbms> --to <dbms> [options]
-          database-converter completion <powershell|bash|zsh>
-          database-converter --help | --version
-
-        Options can also be written as -name or /name, with name=value or name:value.
-
-        The source database is only read. The target must be an EMPTY database whose tables were
-        created by the Pleasanter CodeDefiner. Run with --dry-run first, and back up both databases.
-
-        Required:
-          --from <dbms>                      source DBMS: sqlserver | postgresql | mysql
-          --to <dbms>                        target DBMS (must differ from --from)
-
-        Connection strings (never pass them as arguments; use one of these for each side):
-          --source-connection-env <NAME>     environment variable holding the source connection string
-                                             (default: DBCONV_SOURCE_CONNECTION)
-          --source-connection-file <PATH>    file whose first non-empty line is the source connection string
-          --source-connection-stdin          read the source connection string from standard input
-          --target-connection-env <NAME>     (default: DBCONV_TARGET_CONNECTION)
-          --target-connection-file <PATH>
-          --target-connection-stdin          (only one side can use standard input)
-
-        Options:
-          --dry-run                          show what would be copied; write nothing
-          --resume                           skip tables recorded as completed; reload unfinished tables from the start
-          --tables <A,B,...>                 copy only these tables
-          --exclude-tables <A,B,...>         do not copy these tables
-          --batch-size <N>                   rows per batch (default 1000, 1-100000)
-          --max-batch-bytes <N>              also flush a batch at about N bytes (default 4194304)
-          --command-timeout <SECONDS>        per-command timeout (default 600; 0 = no limit)
-          --disable-constraints              disable foreign keys on the target while copying
-          --cleanup-progress                 drop the progress table (__DatabaseConverterProgress) after a fully successful run
-          --help, -h                         show this help
-          --version                          show the version
-
-        Exit codes: 0 = everything succeeded, 1 = failures occurred, 2 = invalid arguments.
-        """;
 }

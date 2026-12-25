@@ -18,6 +18,17 @@
           "Microsoft.TestPlatform.TestHost": "18.12.0"
         }
       },
+      "VehicleVision.PleasanterTools.Core.Cli.Testing": {
+        "type": "Direct",
+        "requested": "[0.9.0, )",
+        "resolved": "0.9.0",
+        "contentHash": "AILELmo2oIth9WXZAuQ4iVLzzCdmHBEnl6f49zQoMQ2k2a4K/q5Nid5SV/uTtHJafnIplcnHWd0qc0v0gXQlkQ==",
+        "dependencies": {
+          "VehicleVision.PleasanterTools.Core.Cli": "0.9.0",
+          "VehicleVision.PleasanterTools.Core.Contracts": "0.9.0",
+          "xunit": "2.9.3"
+        }
+      },
       "xunit": {
         "type": "Direct",
         "requested": "[2.9.3, )",
