@@ -73,12 +73,12 @@ public sealed class ConversionEngine
 
         foreach (var excluded in plan.ExcludedTables)
         {
-            _log.Info($"Excluded: {excluded}");
+            _log.Result($"Excluded: {excluded}");
         }
 
         if (plan.TargetOnlyTables.Count > 0)
         {
-            _log.Info($"Tables only in the target (nothing to copy): {string.Join(", ", plan.TargetOnlyTables)}");
+            _log.Result($"Tables only in the target (nothing to copy): {string.Join(", ", plan.TargetOnlyTables)}");
         }
 
         var results = plan.Tables.ToDictionary(t => t, t => new TableResult(t.Name));
@@ -204,7 +204,7 @@ public sealed class ConversionEngine
 
         if (table.IsSourceOnly)
         {
-            _log.Info($"[dry-run] {table.Name}: exists only in the source (empty); skipped");
+            _log.Result($"[dry-run] {table.Name}: exists only in the source (empty); skipped");
             return;
         }
 
@@ -216,7 +216,7 @@ public sealed class ConversionEngine
         };
         var columns = string.Join(", ", table.Mappings.Select(m => m.Target.Name));
         var identity = table.AutoIncrementIsMapped ? $"; auto-increment '{table.AutoIncrement!.Name}' will be carried over" : string.Empty;
-        _log.Info(string.Format(
+        _log.Result(string.Format(
             CultureInfo.InvariantCulture,
             "[dry-run] {0}: {1} {2} row(s), {3} column(s){4}",
             table.Name,
@@ -224,7 +224,7 @@ public sealed class ConversionEngine
             result.SourceRows,
             table.Mappings.Count,
             identity));
-        _log.Info($"[dry-run]   columns: {columns}");
+        _log.Result($"[dry-run]   columns: {columns}");
         foreach (var warning in result.Warnings)
         {
             _log.Warn($"[dry-run] {table.Name}: {warning}");

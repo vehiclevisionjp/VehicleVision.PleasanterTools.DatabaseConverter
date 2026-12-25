@@ -1,11 +1,20 @@
 using System.Globalization;
+using VehicleVision.PleasanterTools.Core.Cli;
+using VehicleVision.PleasanterTools.Core.Contracts;
 
 namespace VehicleVision.PleasanterTools.DatabaseConverter.Core.Engine;
 
 /// <summary>進み具合と結果を出す先。メッセージは英語。</summary>
 public interface IConversionLog
 {
+    /// <summary>進行（stderr）。</summary>
     void Info(string message);
+
+    /// <summary>結果（stdout）。</summary>
+    void Result(string message);
+
+    /// <summary>最後の成功（stdout の <c>[OK]</c>）。</summary>
+    void Ok(string message);
 
     void Warn(string message);
 
@@ -15,20 +24,38 @@ public interface IConversionLog
 /// <summary>コンソールへ出す <see cref="IConversionLog"/>。</summary>
 public sealed class ConsoleConversionLog : IConversionLog
 {
-    private readonly TextWriter _out;
-    private readonly TextWriter _err;
+    private readonly CliOutput _output;
+    private readonly bool _json;
 
-    public ConsoleConversionLog(TextWriter output, TextWriter error)
+    /// <param name="output">出力先。</param>
+    /// <param name="json"><c>--json</c> のとき。stdout は JSON だけにするので、結果の行は出さない。</param>
+    public ConsoleConversionLog(CliOutput output, bool json = false)
     {
-        _out = output;
-        _err = error;
+        _output = output;
+        _json = json;
     }
 
-    public void Info(string message) => _out.WriteLine(SecretRedactor.Redact(message));
+    public void Info(string message) => _output.Progress(SecretRedactor.Redact(message));
 
-    public void Warn(string message) => _out.WriteLine("WARNING: " + SecretRedactor.Redact(message));
+    public void Result(string message)
+    {
+        if (!_json)
+        {
+            _output.Result(SecretRedactor.Redact(message));
+        }
+    }
 
-    public void Error(string message) => _err.WriteLine("ERROR: " + SecretRedactor.Redact(message));
+    public void Ok(string message)
+    {
+        if (!_json)
+        {
+            _output.Ok(SecretRedactor.Redact(message));
+        }
+    }
+
+    public void Warn(string message) => _output.Warn(SecretRedactor.Redact(message));
+
+    public void Error(string message) => _output.Error(SecretRedactor.Redact(message));
 }
 
 /// <summary>表の結果。</summary>
@@ -159,19 +186,20 @@ public sealed class ConversionReport
 
     public bool HasFailures => FailureCount > 0 || Tables.Any(t => t.Status == TableStatus.Failed);
 
-    /// <summary>終了コード: 全件成功 0、失敗があれば 1。</summary>
-    public int ExitCode => HasFailures ? 1 : 0;
+    /// <summary>終了コード: 全件成功 0、失敗があれば 1、中断は 130。</summary>
+    public int ExitCode => Cancelled
+        ? ExitCodeValues.Interrupted
+        : HasFailures ? ExitCodeValues.Failure : ExitCodeValues.Success;
 
     private const int MaxSummaryWarningsPerTable = 3;
 
     /// <summary>表ごとの件数・とばした数・失敗の一覧を出す。</summary>
     public void WriteSummary(IConversionLog log)
     {
-        log.Info(string.Empty);
-        log.Info(DryRun ? "=== Dry-run summary (nothing was written) ===" : "=== Summary ===");
+        log.Result(DryRun ? "=== Dry-run summary (nothing was written) ===" : "=== Summary ===");
 
         var nameWidth = Math.Max(5, Tables.Select(t => t.Name.Length).DefaultIfEmpty(5).Max());
-        log.Info(string.Format(
+        log.Result(string.Format(
             CultureInfo.InvariantCulture,
             "{0}  {1,-9}  {2,12}  {3,12}  {4,8}  {5,8}  {6}",
             "Table".PadRight(nameWidth),
@@ -183,7 +211,7 @@ public sealed class ConversionReport
             "Verified"));
         foreach (var t in Tables)
         {
-            log.Info(string.Format(
+            log.Result(string.Format(
                 CultureInfo.InvariantCulture,
                 "{0}  {1,-9}  {2,12}  {3,12}  {4,8}  {5,8}  {6}",
                 t.Name.PadRight(nameWidth),
@@ -200,7 +228,7 @@ public sealed class ConversionReport
         var failed = Tables.Count(t => t.Status == TableStatus.Failed);
         var notRun = Tables.Count(t => t.Status == TableStatus.NotRun);
         var dry = Tables.Count(t => t.Status == TableStatus.DryRun);
-        log.Info(string.Format(
+        log.Result(string.Format(
             CultureInfo.InvariantCulture,
             "Tables: {0} copied, {1} skipped (already completed), {2} failed, {3} not run, {4} dry-run. Rows copied: {5}.",
             copied,
@@ -265,7 +293,7 @@ public sealed class ConversionReport
         }
         else
         {
-            log.Info(DryRun ? "Result: OK (dry-run; no problems found)" : "Result: OK");
+            log.Ok(DryRun ? "Result: OK (dry-run; no problems found)" : "Result: OK");
         }
     }
 

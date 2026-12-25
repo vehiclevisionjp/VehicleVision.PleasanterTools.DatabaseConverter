@@ -318,8 +318,8 @@ public sealed class ConversionIntegrationTests
     {
         var environment = new Dictionary<string, string?>
         {
-            ["DBCONV_SOURCE_CONNECTION"] = TestDatabases.Require(from),
-            ["DBCONV_TARGET_CONNECTION"] = TestDatabases.Require(to),
+            ["DATABASE_CONVERTER_SOURCE_CONNECTION"] = TestDatabases.Require(from),
+            ["DATABASE_CONVERTER_TARGET_CONNECTION"] = TestDatabases.Require(to),
         };
         var output = new StringWriter();
         var error = new StringWriter();

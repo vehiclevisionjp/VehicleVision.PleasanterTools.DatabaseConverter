@@ -38,8 +38,8 @@ VehicleVision.PleasanterTools.DatabaseConverter convert --from <dbms> --to <dbms
 
 ```bash
 # 接続文字列は環境変数で渡す（既定の名前）
-export DBCONV_SOURCE_CONNECTION='Server=old-db;Database=Implem.Pleasanter;User Id=reader;Password=...;TrustServerCertificate=True'
-export DBCONV_TARGET_CONNECTION='Host=new-db;Database=Implem.Pleasanter;Search Path='"'"'"Implem.Pleasanter"'"'"';Username=owner;Password=...'
+export DATABASE_CONVERTER_SOURCE_CONNECTION='Server=old-db;Database=Implem.Pleasanter;User Id=reader;Password=...;TrustServerCertificate=True'
+export DATABASE_CONVERTER_TARGET_CONNECTION='Host=new-db;Database=Implem.Pleasanter;Search Path='"'"'"Implem.Pleasanter"'"'"';Username=owner;Password=...'
 
 # 1. ドライラン
 VehicleVision.PleasanterTools.DatabaseConverter convert --from sqlserver --to postgresql --dry-run
@@ -54,7 +54,7 @@ VehicleVision.PleasanterTools.DatabaseConverter convert --from sqlserver --to po
 | オプション | 内容 |
 | --- | --- |
 | `--from <dbms>` / `--to <dbms>` | 変換元と変換先の DBMS（必須） |
-| `--source-connection-env <名前>` / `--target-connection-env <名前>` | 接続文字列を入れた環境変数の名前（既定は `DBCONV_SOURCE_CONNECTION` / `DBCONV_TARGET_CONNECTION`） |
+| `--source-connection-env <名前>` / `--target-connection-env <名前>` | 接続文字列を入れた環境変数の名前（既定は `DATABASE_CONVERTER_SOURCE_CONNECTION` / `DATABASE_CONVERTER_TARGET_CONNECTION`） |
 | `--source-connection-file <パス>` / `--target-connection-file <パス>` | 接続文字列を書いたファイル（最初の空でない行）。権限を絞って置くこと |
 | `--source-connection-stdin` / `--target-connection-stdin` | 標準入力から 1 行読む（どちらか一方だけ） |
 | `--dry-run` | 何も書かず、何をどれだけ移すかだけ出す |
@@ -65,9 +65,49 @@ VehicleVision.PleasanterTools.DatabaseConverter convert --from sqlserver --to po
 | `--command-timeout 秒` | 1 つの SQL のタイムアウト（既定 600。0 は無制限） |
 | `--disable-constraints` | 変換先の外部キーを、変換の間だけ無効にする（外部キーが循環する表があるとき） |
 | `--cleanup-progress` | 全表が成功したら、管理表 `__DatabaseConverterProgress` を消す |
+| `--json` | 結果の要約を JSON 1 行で標準出力へ出す（下の「出力と終了コード」） |
 | `--help` / `-h`、`--version` | 使い方、版 |
 
-終了コード: **全件成功 0、失敗があれば 1、引数エラー 2**。進み具合と結果（表ごとの件数・とばした数・丸めた数・失敗の一覧）は英語で出します。
+### 出力と終了コード
+
+- **標準出力**: 結果（表ごとの要約、ドライランの内容）と、成功時の `[OK]` の行
+- **標準エラー**: 進み具合、`[WARN]` の警告、`[ERROR]` の失敗の一覧
+- 出力は英語です。標準エラー・標準出力の非 ASCII の文字は `?` になります（`--json` は内容を保ちます）
+
+| 終了コード | 意味 |
+| --- | --- |
+| 0 | 全件成功 |
+| 1 | 失敗がある（想定外の例外を含む） |
+| 2 | 引数の誤り、接続文字列の指定の誤り（環境変数が無いなど） |
+| 130 | 中断（Ctrl+C） |
+
+`--json` を付けると、標準出力には次の 1 個の JSON オブジェクトだけを出します（進み具合と警告は標準エラー）。
+
+```json
+{"command":"convert","ok":true,"exitCode":0,"errors":[],"warnings":[],
+ "from":"sqlserver","to":"postgresql","dryRun":false,
+ "tableCounts":{"total":1,"copied":1,"skipped":0,"failed":0,"notRun":0,"dryRun":0},
+ "copiedRows":2,"failedRows":0,
+ "tables":[{"name":"Items","status":"Copied","sourceRows":2,"copiedRows":2,"failedRows":0,"roundedValues":0,"verified":true}]}
+```
+
+`errors` と `warnings` の各要素は `code`・`message` と、表に関するものは `path`（`tables.<表名>`）です。
+（実際の出力は 1 行です。引数や接続文字列の指定の誤り（終了コード 2）では、共通の項目だけを出します。）
+
+### 旧版からの移行（破壊的変更）
+
+次の版は、これまでの版と互換がありません。
+
+| 変更 | 直し方 |
+| --- | --- |
+| 環境変数 `DBCONV_SOURCE_CONNECTION` → `DATABASE_CONVERTER_SOURCE_CONNECTION` | シェルの設定・ジョブ定義・CI の秘密を新名へ書き換える |
+| 環境変数 `DBCONV_TARGET_CONNECTION` → `DATABASE_CONVERTER_TARGET_CONNECTION` | 同上 |
+| 中断の終了コード 1 → 130 | 中断を 1 で判定している運用を見直す |
+| 警告が標準出力の `WARNING:` → 標準エラーの `[WARN]` | `> out.txt` で警告まで取っていた場合は `2>&1` などで標準エラーも取る |
+| エラーの接頭辞 `ERROR:` → `[ERROR]`、進み具合は標準エラー | 出力を解析するスクリプトを合わせる |
+
+旧名の環境変数は**読みません**（エラーにもなりません）。旧名だけを設定した環境では「環境変数が無い」として終了コード 2 になります。
+`--source-connection-env` などで自分の名前を指定している場合は、変更不要です。
 
 ### 接続文字列
 
@@ -90,13 +130,13 @@ VehicleVision.PleasanterTools.DatabaseConverter convert --from sqlserver --to po
 - 既定では、**変換先の表が空でなければ、何も書かずに止まります**（安全側）。同じコマンドを 2 回流しても、データは重複しません
 - `--resume` を付けると、完了済みの表はとばし（件数だけ確かめます）、記録の無い表に行が残っていれば**全部消して最初から**入れ直します
 - 失敗（変換できない値など）のある表は完了を記録しないので、直してから `--resume` で、その表だけをやり直せます
-- Ctrl+C は、実行中のバッチを終えて止まります（途中の表は `--resume` で入れ直せます）
+- Ctrl+C は、実行中のバッチを終えて止まります（終了コード 130。途中の表は `--resume` で入れ直せます）。もう一度押すと、すぐ終了します
 
 ### 引数の書式とシェル補完
 
 オプションは `--名前` のほか `-名前`・`/名前` でも指定でき、値は `名前 値`・`名前=値`・`名前:値` のいずれでも渡せます。
 大文字小文字は区別しません（値は区別する場合があります）。`-?`・`/?` でもヘルプを表示します。
-これまでの書式は、そのまま使えます。
+先頭の `help`・`version` も使えます。
 
 シェル補完のスクリプトは `completion` で出力します。
 

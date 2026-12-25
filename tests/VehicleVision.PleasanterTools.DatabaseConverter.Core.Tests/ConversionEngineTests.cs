@@ -343,7 +343,7 @@ public sealed class ConversionEngineTests
     }
 
     [Fact]
-    public async Task 中断したら表は完了を記録せず_終了コードは失敗()
+    public async Task 中断したら表は完了を記録せず_終了コードは130()
     {
         var (source, target) = Databases(3);
         using var cts = new CancellationTokenSource();
@@ -354,7 +354,7 @@ public sealed class ConversionEngineTests
         var report = await new ConversionEngine(source, target, log).RunAsync(plan, new RunOptions(), cts.Token);
 
         Assert.True(report.Cancelled);
-        Assert.Equal(1, report.ExitCode);
+        Assert.Equal(130, report.ExitCode);
         Assert.Empty(target.Completed);
     }
 
